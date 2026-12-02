@@ -4,7 +4,10 @@ extends RefCounted
 
 signal result_received(result: Dictionary)
 signal failed(reason: String)
+## A /cb request was refused; the server keeps running. origin is sanitized, for logging only.
+signal rejected(reason: String, origin: String)
 
+const MAX_ORIGIN_LOG_CHARS := 80
 const MAX_REQUEST_BYTES := 16384
 const CONN_TIMEOUT_MSEC := 10000
 const DIGEST_PATTERN := "^[1-9A-HJ-NP-Za-km-z]{32,64}$"
@@ -134,12 +137,14 @@ func _handle(peer: StreamPeerTCP, method: String, target: String, headers: Dicti
 	var host: String = headers.get("host", "")
 	if host != "127.0.0.1:%d" % port and host != "localhost:%d" % port:
 		_respond(peer, 403, "text/plain", "bad host")
+		_report_rejected("bad host", headers)
 		return
 	if method == "OPTIONS":
 		_respond(peer, 204, "", "")
 		return
 	if headers.has("origin") and headers["origin"] != _origin:
 		_respond(peer, 403, "text/plain", "bad origin")
+		_report_rejected("bad origin", headers)
 		return
 	var state := ""
 	var digest := ""
@@ -159,20 +164,35 @@ func _handle(peer: StreamPeerTCP, method: String, target: String, headers: Dicti
 				digest = v
 	else:
 		_respond(peer, 405, "text/plain", "method not allowed")
+		_report_rejected("method not allowed", headers)
 		return
 	var html := method == "GET"
 	if state == "" or not _constant_time_equal(state):
 		_respond(peer, 403, "text/html" if html else "application/json",
 			"<p>Rejected.</p>" if html else '{"ok":false}')
+		_report_rejected("bad state", headers)
 		return
 	if _digest_re.search(digest) == null:
 		_respond(peer, 400, "text/html" if html else "application/json",
 			"<p>Bad digest.</p>" if html else '{"ok":false}')
+		_report_rejected("bad digest", headers)
 		return
 	_respond(peer, 200, "text/html" if html else "application/json",
 		"<!doctype html><title>Done</title><p>You can close this tab.</p>" if html else '{"ok":true}')
 	stop()
-	result_received.emit({"digest": digest})
+	result_received.emit({"digest": digest, "method": method})
+
+
+## Only the Origin header is passed on: never the state, digest, other headers or body.
+func _report_rejected(reason: String, headers: Dictionary) -> void:
+	var origin := "(none)"
+	if headers.has("origin"):
+		var raw: String = headers["origin"]
+		origin = ""
+		for i in mini(raw.length(), MAX_ORIGIN_LOG_CHARS):
+			var code := raw.unicode_at(i)
+			origin += raw[i] if code >= 0x20 and code <= 0x7E else "?"
+	rejected.emit(reason, origin)
 
 
 func _constant_time_equal(state: String) -> bool:
@@ -185,6 +205,7 @@ func _respond(peer: StreamPeerTCP, code: int, content_type: String, body: String
 	var body_bytes := body.to_utf8_buffer()
 	var head := "HTTP/1.1 %d %s\r\n" % [code, reasons.get(code, "Error")]
 	head += "Access-Control-Allow-Origin: %s\r\n" % _origin
+	# Deprecated (Chromium replaced Private Network Access with Local Network Access) but harmless.
 	head += "Access-Control-Allow-Private-Network: true\r\n"
 	head += "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
 	head += "Access-Control-Allow-Headers: Content-Type\r\n"

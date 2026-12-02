@@ -3,6 +3,9 @@
 import { connectWallet, errMsg, listWalletNames, transferToSelf } from './wallet';
 
 const MAX_AMOUNT_MIST = 100_000_000n; // spike safety cap: 0.1 SUI
+const FETCH_TIMEOUT_MS = 60_000; // long enough for the user to answer a permission prompt
+
+type LoopbackPermission = 'granted' | 'denied' | 'prompt' | 'unsupported';
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement;
 const say = (id: string, text: string): void => {
@@ -27,28 +30,83 @@ function validate(): { port: number; amount: bigint } | string {
   return { port: Number(portStr), amount };
 }
 
+/** Reads the loopback permission state. Only queries; sends no request and never prompts. */
+async function probeLoopbackPermission(): Promise<LoopbackPermission> {
+  try {
+    // Never query 'local-network-access': it can crash older renderers.
+    const status = await navigator.permissions.query({
+      name: 'loopback-network',
+    } as unknown as PermissionDescriptor);
+    return status.state;
+  } catch {
+    return 'unsupported';
+  }
+}
+
+async function showLoopbackPermission(): Promise<LoopbackPermission> {
+  const permission = await probeLoopbackPermission();
+  let text = 'Loopback permission: ' + permission;
+  if (permission === 'prompt' || permission === 'unsupported') {
+    text +=
+      '\nYour browser may ask to let this page connect to the game on this device. ' +
+      'Choose Allow. If you block it, the page will redirect instead.';
+  }
+  say('lna', text);
+  return permission;
+}
+
 async function returnToGame(port: number, digest: string): Promise<void> {
   const base = `http://127.0.0.1:${port}/cb`;
+  const redirectUrl = `${base}?state=${encodeURIComponent(state)}&digest=${encodeURIComponent(digest)}`;
+
+  // Shown before any delivery attempt, so the user can click it if the auto-redirect is blocked.
+  const link = $('return-link') as HTMLAnchorElement;
+  link.href = redirectUrl;
+  link.textContent = 'Return to the game';
+  link.hidden = false;
+
+  // Asked again here: the user may have changed the permission since the page loaded.
+  if ((await showLoopbackPermission()) === 'denied') {
+    say('delivery', 'permission denied; redirecting');
+    window.location.href = redirectUrl;
+    return;
+  }
+
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), FETCH_TIMEOUT_MS);
   try {
     const res = await fetch(base, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ state, digest }),
-    });
+      signal: abort.signal,
+      targetAddressSpace: 'loopback', // Chromium only; other browsers ignore it
+    } as RequestInit & { targetAddressSpace: 'loopback' });
     if (!res.ok) throw new Error('game replied ' + res.status);
-    say('delivery', 'Delivered to the game via fetch POST.');
+    say('delivery', 'fetch POST delivered');
+    link.hidden = true; // the game closes its server after one delivery
   } catch (e) {
-    say('delivery', 'fetch failed (' + errMsg(e) + '); redirecting to the game...');
-    window.location.href = `${base}?state=${encodeURIComponent(state)}&digest=${encodeURIComponent(digest)}`;
+    const reason = abort.signal.aborted ? 'timed out' : errMsg(e);
+    say('delivery', `fetch failed: ${reason}; redirecting`);
+    window.location.href = redirectUrl;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 function main(): void {
+  void showLoopbackPermission();
   const v = validate();
   if (typeof v === 'string') {
     say('status', 'Invalid request: ' + v);
     return;
   }
+  // The values are in memory now. Drop the query: the Slush library sends window.location.href to the
+  // web wallet each time it opens a popup, which would include state and port.
+  history.replaceState(null, '', window.location.pathname);
+  const reloadNote = document.createElement('p');
+  reloadNote.textContent = 'Reloading loses this request. Start again from the game.';
+  $('status').after(reloadNote);
   say('status', `Transfer ${v.amount} MIST to yourself on testnet.`);
   const list = $('wallets');
   const names = listWalletNames();

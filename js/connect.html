@@ -2,17 +2,24 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!-- This CSP is unverified with the Slush web-app popup: check the browser console during testing. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
 <title>Sui connect (spike)</title>
-<style>body{font-family:sans-serif;max-width:40em;margin:2em auto;padding:0 1em}button{margin:.25em;padding:.5em 1em}p{word-break:break-all}</style>
+<style>body{font-family:sans-serif;max-width:40em;margin:2em auto;padding:0 1em}button{margin:.25em;padding:.5em 1em}p{word-break:break-all}.banner{border:2px solid #b00;background:#fee;color:#600;padding:.75em 1em;font-weight:bold;word-break:normal}#lna{white-space:pre-line;word-break:normal}</style>
 </head>
 <body>
+<p class="banner">TESTNET SPIKE. Never use real funds. Test page for the Godot Sui SDK.</p>
 <h1>Sui connect (testnet spike)</h1>
 <p id="status">Loading...</p>
+<p id="lna"></p>
 <div id="wallets"></div>
 <div id="actions"></div>
 <p id="digest"></p>
 <p id="delivery"></p>
+<p><a id="return-link" hidden>Return to the game</a></p>
 <script src="connect.js"></script>
 </body>
 </html>
