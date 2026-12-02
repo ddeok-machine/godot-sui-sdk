@@ -17,15 +17,24 @@ PowerShell:
 fish:
 
 ```fish
-./spikes/desktop_handoff/build.fish
+fish spikes/desktop_handoff/build.fish
 ```
 
-Serve the staged page, then run the game from the repo root (the game's default page is `http://localhost:8061/connect.html`):
+The server blocks its terminal. Serve the staged page in a first terminal (the game's default page is
+`http://localhost:8061/connect.html`):
 
 ```powershell
 cd build\connect
 python -m http.server 8061 --bind 127.0.0.1
 ```
+
+fish equivalent:
+
+```fish
+cd build/connect; python3 -m http.server 8061 --bind 127.0.0.1
+```
+
+Then run the game from the repo root in a second terminal:
 
 ```powershell
 & "<godot 4.7.2 console executable>" --path . res://spikes/desktop_handoff/desktop_handoff.tscn
@@ -34,7 +43,9 @@ python -m http.server 8061 --bind 127.0.0.1
 ### Publishing the test page (manual only)
 
 The workflow is `.github/workflows/pages.yml`. It has only a `workflow_dispatch` trigger, so nothing is published
-unless someone starts it. A `workflow_dispatch` workflow must exist on the default branch before it can be started.
+unless someone starts it. A `workflow_dispatch` workflow must exist on the default branch before it can be started
+([GitHub docs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)).
+`gh workflow run <workflow> --ref <branch>` can start it on another branch.
 
 1. In the repo settings, enable Pages with source "GitHub Actions".
 2. In the Actions tab, run the "Publish connect page" workflow.
@@ -65,13 +76,15 @@ back to the default localhost page (the rejected value is not echoed in the log)
 
 | Browser | Note | Status |
 | --- | --- | --- |
-| Chromium | Local Network Access: a public page that requests loopback or the local network gets a permission prompt. The blog says the prompt launches in Chrome 142. | Prompt: verified (read in docs). The permission name `loopback-network`: unverified, not found on the page. Behaviour in our flow: unverified, to be tested. |
+| Chromium | Local Network Access: a public page that requests loopback or the local network gets a permission prompt. The blog says the prompt launches in Chrome 142. | Prompt launching in Chrome 142: verified (blog update note). The permission name `loopback-network`: verified (read in Chrome's current guidance page and MDN). Behaviour in our flow: unverified, to be tested. |
 | Brave | A "localhost" permission: sites cannot reach localhost resources by default. The permission prompt appears only for sites on Brave's trusted list. Others stay blocked without a prompt. | Verified (read in docs). Whether our test page is affected, and how to allow it in site settings: unverified, to be tested. |
-| Firefox | Local network permission controls are being rolled out. | Unverified: the page could not be read (a bot challenge blocked it). Check the page and the behaviour in the browser. |
+| Firefox | Local network permission controls are being rolled out. | Unverified: the page could not be read (a bot challenge blocked it). Check the page and the behaviour in the browser. Mozilla's support page was reported with different rollout versions (a gradual rollout starting with Firefox 151, and an earlier note that Enhanced Tracking Protection "Strict" users got it from 149), so the behaviour depends on the version; record the version in the matrix. |
 
 Links:
 
 - Chromium: https://developer.chrome.com/blog/local-network-access
+- Chromium: https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access
+- Chromium: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Permissions-Policy/loopback-network
 - Brave: https://brave.com/privacy-updates/27-localhost-permission/
 - Firefox: https://support.mozilla.org/en-US/kb/control-personal-device-local-network-permissions-firefox
 
@@ -140,7 +153,8 @@ log. The game keeps waiting afterwards.
 
 Stage 2 passes when all of these hold:
 
-- Brave or Chromium: the "Prompt, then Allow" row is verified via POST.
+- Chromium: the "Prompt, then Allow" row is verified via POST. Brave: the "Already allowed in site settings" row is
+  verified via POST (Brave may never show a prompt).
 - The Block rows are either verified via GET, or the fallback is documented.
 - The wrong-origin check shows 403 and the `rejected request` log line.
 - Every result is recorded in the next project log.
