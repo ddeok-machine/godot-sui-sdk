@@ -11,3 +11,4 @@ sui.keystore
 client.yaml
 js/dist/
 js/node_modules/
+_site/
